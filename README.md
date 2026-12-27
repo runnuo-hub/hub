@@ -11,13 +11,13 @@ Use this repository to propose a new Nuo distribution and request its first revi
 
 ## Example recipe
 
-The public ID `com.hihusky.CommandCodeGoat` identifies the distribution. Its existing Nuo package ID `commandcode-goat` stays unchanged for installation, dependencies and runtime approvals. The developer field `com.hihusky` is a publishing namespace. Domain ownership and website identity have not been verified. The publisher recorded in catalog revision 2 remains `Runnuo`.
+The public ID `io.github.runnuo.CommandCodeGoat` identifies the distribution. Its existing Nuo package ID `commandcode-goat` stays unchanged for installation, dependencies and runtime approvals. The developer field `io.github.runnuo` is a publishing namespace. The official namespace follows the Runnuo GitHub organization. Independent maintainers use a namespace they control. The publisher recorded in catalog revision 2 remains `Runnuo`.
 
 ### package.toml
 
 ```toml
 schema = 1
-id = "com.hihusky.CommandCodeGoat"
+id = "io.github.runnuo.CommandCodeGoat"
 runtime_id = "commandcode-goat"
 kind = "provider"
 version = "0.0.1"
@@ -33,10 +33,10 @@ digest = "752f1f9bdb20083a941ada6e7db8593ab6e05fe33dea7ec9810496c978bd31c8"
 
 ```toml
 schema = 1
-id = "com.hihusky.CommandCodeGoat"
+id = "io.github.runnuo.CommandCodeGoat"
 name = "Command Code GOAT"
 summary = "Command Code Provider API (api.commandcode.ai/provider/v1) with credit usage hook"
-developer = "com.hihusky"
+developer = "io.github.runnuo"
 ```
 
 Use the digest reported by `nuo-server plugin check` on the reviewed artifact. Each file has its own lowercase SHA-256 hash. Copy the package's declared name, version and description exactly. The supported target is Linux x86-64.
@@ -54,14 +54,14 @@ Use the digest reported by `nuo-server plugin check` on the reviewed artifact. E
 Run Python 3.11 or newer on Linux from a trusted checkout of this repository. For a first submission, point the checker at the proposed directory.
 
 ```sh
-python3 -IB check.py submissions/com.hihusky.CommandCodeGoat
+python3 -IB check.py submissions/io.github.runnuo.CommandCodeGoat
 python3 -IB -m unittest discover -s tests -v
 ```
 
 For a distribution already in a release, compare its recipe with a separately verified local schema 2 catalog. This example uses sibling checkouts.
 
 ```sh
-python3 -IB check.py ../com.hihusky.CommandCodeGoat \
+python3 -IB check.py ../io.github.runnuo.CommandCodeGoat \
   --catalog ../registry/target/pages/stable/linux-x86_64/catalog.json
 ```
 

@@ -44,7 +44,7 @@ class RecipeTests(unittest.TestCase):
             run = subprocess.run([sys.executable, "-IB", ROOT / "check.py", self.recipe, *args],
                                  cwd=self.root, text=True, capture_output=True)
             self.assertEqual(run.returncode, 0, run.stderr)
-            self.assertIn("com.hihusky.CommandCodeGoat", run.stdout)
+            self.assertIn("io.github.runnuo.CommandCodeGoat", run.stdout)
 
     def test_rejects_unexpected_fields_and_mismatched_ids(self):
         for values in [{"schema": True}, {"id": "com.other.CommandCodeGoat"},
