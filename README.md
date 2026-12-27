@@ -7,7 +7,7 @@ The `io.github.runnuo` namespace is reserved for integrations distributed by the
 ## Submit a distribution
 
 1. Choose a stable public ID in your publishing namespace. Check the existing registry for collisions with the public ID and the package's runtime ID.
-2. In your fork, create `submissions/<public-id>/package.toml` and `submissions/<public-id>/metainfo.toml`. Propose one distribution per pull request. Include only those two files in the proposal. Keep source, executables, build products, account details and signing material out of this repository.
+2. In your fork, create `submissions/<public-id>/package.toml` and `submissions/<public-id>/metainfo.toml`. Propose one distribution per pull request. Include only those two files and an optional [listing icon](#listing-icon). Keep source, executables, build products, account details and signing material out of this repository.
 3. Run the local checker below. Open a pull request and complete the [review template](.github/PULL_REQUEST_TEMPLATE.md). Give maintainers the exact source revision and enough information to review the build, permissions and redistribution rights. Arrange private access separately for restricted source.
 4. Address review comments in the same pull request. After acceptance, maintainers create the standalone recipe repository, take the reviewed files there and close the intake request. Further releases go through the distribution's own repository.
 
@@ -39,6 +39,7 @@ id = "io.github.runnuo.CommandCodeGoat"
 name = "Command Code GOAT"
 summary = "Command Code Provider API (api.commandcode.ai/provider/v1) with credit usage hook"
 developer = "io.github.runnuo"
+icon = "icon.png"
 ```
 
 Use the digest reported by `nuo-server plugin check` on the reviewed artifact. Each file has its own lowercase SHA-256 hash. Copy the package's declared name, version and description exactly. The supported target is Linux x86-64.
@@ -50,6 +51,14 @@ Use the digest reported by `nuo-server plugin check` on the reviewed artifact. E
 | `role` | `agent.toml` | `prompt.md`, `icon.png` |
 | `workflow` | `plugin.toml` | `app.wasm`, `example.toml` |
 | `extension` | `plugin.toml` | `agents/<id>/agent.toml` and workflow files under `workflows/<id>/` |
+
+### Listing icon
+
+Maintain the listing icon alongside `metainfo.toml` in the distribution repository. Omit the `icon` field if there is no image. Desktop and the website will show a generic symbol for the category.
+
+- Set `icon = "icon.png"` and provide that regular file in the same directory. Use a static, non-interlaced 128 × 128 RGBA PNG with 8 bits per channel, at most 64 KiB. Only IHDR, IDAT and IEND chunks are supported.
+- Check the image at small sizes on light and dark surfaces. Identify its source, owner and redistribution terms in the pull request. After acceptance, keep attribution in `ICON.md` or an original editable drawing in `icon.svg` in the standalone distribution repository.
+- The registry pins the PNG separately from the runtime files in `package.toml`. Adding an icon to the listing does not add it to the installed package. Only the static PNG enters the signed image pack. Remote URLs and SVG instructions never enter the pack.
 
 ## Check a submission
 
@@ -67,10 +76,10 @@ python3 -IB check.py ../io.github.runnuo.CommandCodeGoat \
   --catalog ../registry/target/pages/stable/linux-x86_64/catalog.json
 ```
 
-The checker parses only the two declarations and the optional local JSON catalog. It never fetches URLs, opens listed package assets, imports code from a submission or starts a build. It checks matching public IDs, namespaces, field formats, allowed asset paths and hashes. Catalog comparison looks up the unique entry by runtime ID and compares its target, name, description, version, kind, package digest and complete file hash list.
+The checker reads the two declarations, the declared listing icon and the optional local JSON catalog. It never fetches URLs, opens listed package assets, imports code from a submission or starts a build. It checks matching public IDs, namespaces, field formats, allowed asset paths and hashes. Catalog comparison looks up the unique entry by runtime ID and compares its target, name, description, version, kind, package digest and complete file hash list.
 
 ## Maintainer review
 
-A successful check establishes consistency between declarations. Reviewers must separately verify the release signature, source provenance, publisher claims, licensing, actual artifact contents and permission requests. Run only the trusted checker against submitted text. Review source before using a separate build environment without signing credentials.
+A successful check establishes consistency between declarations. Reviewers must separately verify the release signature, source provenance, publisher claims, licensing, actual artifact contents and permission requests. Run only the trusted checker against submitted files. Review source before using a separate build environment without signing credentials.
 
 Record the approval and recipe commit in the registry after the package passes review. A recipe change alone does not publish an update. Replacing shipped bytes requires a new package version, reviewed hashes and a new registry release. Installation and runtime access remain decisions for the local owner.

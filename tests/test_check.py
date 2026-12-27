@@ -4,15 +4,28 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 import tempfile
 import tomllib
 import unittest
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import check
+
+
+def chunk(kind, value=b""):
+    return struct.pack(">I", len(value)) + kind + value + struct.pack(">I", zlib.crc32(kind + value))
+
+
+def png(*, width=128, height=128, depth=8, color=6, interlace=0, extra=b"", level=6):
+    header = struct.pack(">IIBBBBB", width, height, depth, color, 0, 0, interlace)
+    pixels = (b"\x00" + b"\x37\x68\xba\xff" * width) * height
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + extra
+            + chunk(b"IDAT", zlib.compress(pixels, level)) + chunk(b"IEND"))
 
 
 class RecipeTests(unittest.TestCase):
@@ -27,6 +40,9 @@ class RecipeTests(unittest.TestCase):
         (self.recipe / "package.toml").write_text(package, encoding="utf-8")
         (self.recipe / "metainfo.toml").write_text(meta, encoding="utf-8")
         self.package, self.meta = tomllib.loads(package), tomllib.loads(meta)
+        self.icon = self.recipe / "icon.png"
+        if "icon" in self.meta:
+            self.icon.write_bytes(png())
         self.entry = {
             "id": "commandcode-goat", "version": "0.0.1", "kind": "provider",
             "publisher": "Runnuo", "name": "Command Code GOAT", "description": self.meta["summary"],
@@ -38,6 +54,68 @@ class RecipeTests(unittest.TestCase):
                         "version": 2, "expires": 2000000000}
         self.index = self.root / "catalog.json"
         self.index.write_text(json.dumps(self.catalog), encoding="utf-8")
+
+    def declare_icon(self):
+        if "icon" not in self.meta:
+            with (self.recipe / "metainfo.toml").open("a", encoding="utf-8") as f:
+                f.write('\nicon = "icon.png"\n')
+        self.icon.write_bytes(png())
+
+    def test_optional_listing_art_is_separate_from_catalog_package_files(self):
+        self.declare_icon()
+        self.assertEqual(check.check(self.recipe, self.index), self.package["id"])
+        self.entry["files"].append(dict(path="icon.png", sha256="0" * 64, size=self.icon.stat().st_size))
+        self.index.write_text(json.dumps(self.catalog), encoding="utf-8")
+        with self.assertRaisesRegex(check.Invalid, "file count"):
+            check.check(self.recipe, self.index)
+
+        meta = self.recipe / "metainfo.toml"
+        meta.write_text(re.sub(r'(?m)^icon\s*=.*$', '', meta.read_text()), encoding="utf-8")
+        self.icon.unlink()
+        self.assertEqual(check.check(self.recipe), self.package["id"])
+
+    def test_only_declared_local_regular_tiles_are_accepted(self):
+        for name in ("../icon.png", "assets/icon.png", "icon.svg", "https://example.org/icon.png", True):
+            with self.subTest(name=name), self.assertRaises(check.Invalid):
+                check.check_recipe(self.package, self.meta | {"icon": name})
+        self.declare_icon()
+        other = self.icon.rename(self.root / "other.png")
+        with self.assertRaises((check.Invalid, OSError)):
+            check.check(self.recipe)
+        self.icon.symlink_to(other)
+        with self.assertRaises((check.Invalid, OSError)):
+            check.check(self.recipe)
+        self.icon.unlink()
+        self.icon.mkdir()
+        with self.assertRaises((check.Invalid, OSError)):
+            check.check(self.recipe)
+
+    def test_rejects_wrong_dimensions_format_and_oversized_icons(self):
+        self.declare_icon()
+        for values in (dict(width=127), dict(height=129), dict(depth=16),
+                       dict(color=2), dict(interlace=1), dict(level=0)):
+            self.icon.write_bytes(png(**values))
+            with self.subTest(values=values), self.assertRaises(check.Invalid):
+                check.check(self.recipe, self.index)
+
+    def test_rejects_metadata_animation_and_malformed_png_in_submission(self):
+        self.declare_icon()
+        valid = png()
+        bad_crc = bytearray(valid)
+        bad_crc[29] ^= 1
+        cases = {
+            "checksum": bad_crc,
+            "trailing": valid + b"extra",
+            "missing data": valid[:33] + valid[-12:],
+            "invalid compression": valid[:33] + chunk(b"IDAT", b"broken") + valid[-12:],
+            "oversized output": valid[:33] + chunk(b"IDAT", zlib.compress(bytes(128 * 513 + 1))) + valid[-12:],
+            "metadata": png(extra=chunk(b"tEXt", b"author\0test")),
+            "animation": png(extra=chunk(b"acTL", struct.pack(">II", 2, 0))),
+        }
+        for name, data in cases.items():
+            self.icon.write_bytes(data)
+            with self.subTest(name=name), self.assertRaises(check.Invalid):
+                check.check(self.recipe, self.index)
 
     def test_cli_accepts_readme_recipe_with_or_without_local_catalog(self):
         for args in ([], ["--catalog", self.index]):
@@ -89,7 +167,7 @@ class RecipeTests(unittest.TestCase):
                                    self.meta)
 
     def test_no_execution_or_asset_access(self):
-        # The recipe may refer to executable assets. This check only reads declarations.
+        # Package assets stay unopened, even when optional listing artwork is present.
         (self.recipe / "plugin.wasm").symlink_to("missing")
         (self.recipe / "install.py").write_text("raise RuntimeError()", encoding="utf-8")
         self.assertEqual(check.check(self.recipe, self.index), self.meta["id"])

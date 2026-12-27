@@ -15,6 +15,7 @@
 
 - Relationship to the upstream project and authority to publish this distribution
 - License and redistribution rights for the code, binaries, bundled assets and branding
+- For a listing icon, include the source link or original design, owner and redistribution terms
 - Required third-party notices and how they will be delivered
 
 ## Access and risk

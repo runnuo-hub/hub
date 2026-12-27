@@ -7,10 +7,13 @@ import os
 from pathlib import Path
 import re
 import stat
+import struct
 import sys
 import tomllib
+import zlib
 
 RECIPE_LIMIT = 64 * 1024
+ICON_LIMIT = 64 * 1024
 CATALOG_LIMIT = 512 * 1024
 MAX_PACKAGE = 64 * 1024 * 1024
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
@@ -31,7 +34,7 @@ def require(ok, message):
         raise Invalid(message)
 
 
-def read_local(path, limit):
+def read_local(path, limit, *, binary=False):
     # Open from a pinned directory descriptor. A submitted link must never
     # redirect a read into the reviewer's home, device tree or other checkouts.
     path = Path(path).absolute()
@@ -50,9 +53,41 @@ def read_local(path, limit):
             require(os.path.samestat(info, os.fstat(fd)), "Input changed during inspection")
             data = file.read(limit + 1)
         require(len(data) == info.st_size, "Input size changed during inspection")
-        return data.decode("utf-8")
+        return data if binary else data.decode("utf-8")
     finally:
         os.close(parent)
+
+
+# Keep this standalone check in sync with validate_png in registry/artwork.py.
+def validate_png(data):
+    """Accept a static RGBA tile, with no profiles, text, animation or extra data."""
+    require(len(data) <= ICON_LIMIT and data.startswith(b"\x89PNG\r\n\x1a\n"), "Invalid icon PNG")
+    offset, compressed = 8, bytearray()
+    while True:
+        require(offset + 12 <= len(data), "Incomplete icon PNG")
+        size, kind = struct.unpack_from(">I4s", data, offset)
+        end = offset + 8 + size
+        require(end + 4 <= len(data) and zlib.crc32(data[offset + 4:end]) ==
+                int.from_bytes(data[end:end + 4]), "Invalid icon checksum")
+        value = data[offset + 8:end]
+        if offset == 8:
+            require(kind == b"IHDR" and value == struct.pack(">IIBBBBB", 128, 128, 8, 6, 0, 0, 0),
+                    "Expected a non-interlaced 128 × 128 RGBA icon")
+        elif kind == b"IDAT":
+            compressed.extend(value)
+        else:
+            require(kind == b"IEND" and not size and end + 4 == len(data),
+                    "Unexpected icon chunk or trailing data")
+            break
+        offset = end + 4
+    decoder = zlib.decompressobj()
+    stride = 1 + 128 * 4
+    try:
+        pixels = decoder.decompress(compressed, 128 * stride + 1)
+    except zlib.error as error:
+        raise Invalid("Invalid icon compression") from error
+    require(decoder.eof and not decoder.unused_data and len(pixels) == 128 * stride
+            and all(f <= 4 for f in pixels[::stride]), "Invalid icon pixels")
 
 
 def text(value, limit):
@@ -89,7 +124,8 @@ def valid_asset(path, kind, runtime):
 def check_recipe(package, meta):
     require(set(package) == {"schema", "id", "runtime_id", "kind", "version", "target",
                              "digest", "files"}, "Unexpected or missing package.toml field")
-    require(set(meta) == {"schema", "id", "name", "summary", "developer"},
+    require(meta.get("icon", "icon.png") == "icon.png", "Expected the local icon.png asset")
+    require(set(meta) - {"icon"} == {"schema", "id", "name", "summary", "developer"},
             "Unexpected or missing metainfo.toml field")
     for record in (package, meta):
         require(type(record["schema"]) is int and record["schema"] == 1, "Expected schema 1")
@@ -167,6 +203,8 @@ def check(directory, catalog=None):
     package = tomllib.loads(read_local(directory / "package.toml", RECIPE_LIMIT))
     meta = tomllib.loads(read_local(directory / "metainfo.toml", RECIPE_LIMIT))
     check_recipe(package, meta)
+    if "icon" in meta:
+        validate_png(read_local(directory / "icon.png", ICON_LIMIT, binary=True))
     if catalog is not None:
         index = json.loads(read_local(catalog, CATALOG_LIMIT), object_pairs_hook=unique_object)
         check_catalog(package, meta, index)
