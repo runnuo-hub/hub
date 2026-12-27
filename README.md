@@ -2,6 +2,8 @@
 
 Use this repository to propose a new Nuo distribution and request its first review. A distribution recipe consists of two small TOML files describing a release. Each accepted distribution gets its own recipe repository. The registry pins a reviewed commit from that repository in `distributions.toml`.
 
+The `io.github.runnuo` namespace is reserved for integrations distributed by the Runnuo organization. Verify repository ownership before accepting a name. Official maintainers use the [local publication command](https://github.com/runnuo-hub/builder/blob/main/PUBLISHING.md) for subsequent version updates. All distributions remain subject to review.
+
 ## Submit a distribution
 
 1. Choose a stable public ID in your publishing namespace. Check the existing registry for collisions with the public ID and the package's runtime ID.
