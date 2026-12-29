@@ -2,9 +2,19 @@
 
 Use this repository to propose a new Nuo distribution and request its first review. A distribution recipe consists of two small TOML files describing a release. Each accepted distribution gets its own recipe repository. The registry pins a reviewed commit from that repository in `distributions.toml`.
 
-The `io.github.runnuo` namespace is reserved for integrations distributed by the Runnuo organization. Verify repository ownership before accepting a name. Official maintainers use the [local publication command](https://github.com/runnuo-hub/builder/blob/main/PUBLISHING.md) for subsequent version updates. All distributions remain subject to review.
+The `io.github.runnuo` namespace is reserved for Runnuo distributions. Verify ownership independently of the name. All distributions require source, rights and package checks.
+
+## Official first submissions
+
+With the owner's authorization, maintainers may accept a verified first-party package directly into its own public recipe repository without an intake pull request. This includes new packages split from a shared source repository.
+
+1. Confirm the source repository belongs to Runnuo. Pin the exact commit and package subdirectory, check both IDs for collisions and review redistribution rights, notices, dependencies and requested access.
+2. Build from the pinned source. Inspect the complete artifact inventory and compare each recipe with the candidate catalog using [the checker](#check-a-submission). Verify every path, file hash and package digest.
+3. Commit the approved `package.toml`, `metainfo.toml` and optional listing `icon.png` at the root of `runnuo-hub/<public-id>` on `main`. Record the recipe commit and file hashes in the registry. Acceptance grants no runtime access and does not sign or publish a catalog.
 
 ## Submit a distribution
+
+External publishers use the pull request process below for every first submission.
 
 1. Choose a stable public ID in your publishing namespace. Check the existing registry for collisions with the public ID and the package's runtime ID.
 2. In your fork, create `submissions/<public-id>/package.toml` and `submissions/<public-id>/metainfo.toml`. Propose one distribution per pull request. Include only those two files and an optional [listing icon](#listing-icon). Keep source, executables, build products, account details and signing material out of this repository.
@@ -62,7 +72,7 @@ The [catalog decision](https://github.com/runnuo-hub/registry/blob/main/docs/adr
 Maintain the listing icon alongside `metainfo.toml` in the distribution repository. Omit the `icon` field if there is no image. The schema 3 icon pack uses native artwork first, then listing artwork. Desktop and the website show a generic symbol when neither is available.
 
 - Set `icon = "icon.png"` and provide that regular file in the same directory. Use a static, non-interlaced 128 × 128 RGBA PNG with 8 bits per channel, at most 64 KiB. Only IHDR, IDAT and IEND chunks are supported.
-- Check the image at small sizes on light and dark surfaces. Identify its source, owner and redistribution terms in the pull request. After acceptance, keep attribution in `ICON.md` or an original editable drawing in `icon.svg` in the standalone distribution repository.
+- Check the image at small sizes on light and dark surfaces. Record its source, owner and redistribution terms during review. After acceptance, keep attribution in `ICON.md` or an original editable drawing in `icon.svg` in the standalone distribution repository.
 - The registry pins the PNG separately from the runtime files in `package.toml`. Adding an icon to the listing does not add it to the installed package. Only the static PNG enters the signed image pack. Remote URLs and SVG instructions never enter the pack.
 
 ## Check a submission
