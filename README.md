@@ -42,19 +42,24 @@ developer = "io.github.runnuo"
 icon = "icon.png"
 ```
 
-Use the digest reported by `nuo-server plugin check` on the reviewed artifact. Each file has its own lowercase SHA-256 hash. Copy the package's declared name, version and description exactly. The supported target is Linux x86-64.
+Use the verified digest from the builder. For host packages it comes from `nuo-server plugin check`. Each file has its own lowercase SHA-256 hash. Copy the package's declared name, version and description exactly. Target `linux-x86_64` is the current release platform. Agents, Skills and bundles can declare `any` for portable files. Each dependency still needs a compatible target.
 
 | Kind | Manifest | Other supported assets |
 | --- | --- | --- |
 | `provider` | `provider.toml` | `plugin.wasm`, `icon.png` |
 | `tool` | `tool.toml` | Required `bin/nuo-tool-<runtime_id>`, optional `icon.png` |
-| `role` | `agent.toml` | `prompt.md`, `icon.png` |
-| `workflow` | `plugin.toml` | `app.wasm`, `example.toml` |
-| `extension` | `plugin.toml` | `agents/<id>/agent.toml` and workflow files under `workflows/<id>/` |
+| `agent` | `agent.toml` | `prompt.md`, `icon.png` |
+| `workflow` | `plugin.toml` | `app.wasm`, `example.toml`, `icon.png` |
+| `skill` | `SKILL.md` | Optional `references/`, `assets/`, `scripts/` and `icon.png` |
+| `bundle` | `bundle.toml` | Optional `icon.png` |
+
+Use the native package format for new submissions. Retain the Skill's directory layout and provide YAML front matter with a name, description and quoted metadata.version. A bundle uses schema_version 1, id, name, description, version and a members table. Each member group (providers, tools, agents, skills or workflows) lists runtime IDs. Bundles contain references only and can group any native kinds. Submit each member independently. Tool operations belong to the tool's native manifest. Dependencies and member lists are derived during verification.
+
+The [catalog decision](https://github.com/runnuo-hub/registry/blob/main/docs/adr/0001-native-packages-and-bundles.md) specifies the content digests used for Skills and bundles.
 
 ### Listing icon
 
-Maintain the listing icon alongside `metainfo.toml` in the distribution repository. Omit the `icon` field if there is no image. Desktop and the website will show a generic symbol for the category.
+Maintain the listing icon alongside `metainfo.toml` in the distribution repository. Omit the `icon` field if there is no image. The schema 3 icon pack uses native artwork first, then listing artwork. Desktop and the website show a generic symbol when neither is available.
 
 - Set `icon = "icon.png"` and provide that regular file in the same directory. Use a static, non-interlaced 128 × 128 RGBA PNG with 8 bits per channel, at most 64 KiB. Only IHDR, IDAT and IEND chunks are supported.
 - Check the image at small sizes on light and dark surfaces. Identify its source, owner and redistribution terms in the pull request. After acceptance, keep attribution in `ICON.md` or an original editable drawing in `icon.svg` in the standalone distribution repository.
@@ -69,7 +74,7 @@ python3 -IB check.py submissions/io.github.runnuo.CommandCodeGoat
 python3 -IB -m unittest discover -s tests -v
 ```
 
-For a distribution already in a release, compare its recipe with a separately verified local schema 2 catalog. This example uses sibling checkouts.
+For a distribution already in a release, compare its recipe with a separately verified local schema 2 or 3 catalog. This example uses sibling checkouts.
 
 ```sh
 python3 -IB check.py ../io.github.runnuo.CommandCodeGoat \

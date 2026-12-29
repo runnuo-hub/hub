@@ -166,6 +166,26 @@ class RecipeTests(unittest.TestCase):
                 check.check_recipe(self.package | {"kind": kind, "files": dict.fromkeys(paths, "b" * 64)},
                                    self.meta)
 
+    def test_skill_directory_and_declarative_bundle(self):
+        skill = self.package | dict(kind="skill", target="any", files={
+            "SKILL.md": "1" * 64, "references/guide.md": "2" * 64, "scripts/check.py": "3" * 64})
+        check.check_recipe(skill, self.meta)
+        for path in ("install.sh", "scripts/../x", "assets/a/SKILL.md", "scripts/.hidden",
+                     "references/guide.MD", "assets/trailing."):
+            with self.subTest(path=path), self.assertRaises(check.Invalid):
+                check.check_recipe(skill | {"files": skill["files"] | {path: "a" * 64}}, self.meta)
+        bundle = self.package | dict(kind="bundle", target="any", files={"bundle.toml": "2" * 64})
+        check.check_recipe(bundle, self.meta)
+        with self.assertRaises(check.Invalid):
+            check.check_recipe(bundle | {"files": bundle["files"] | {"plugin.wasm": "0" * 64}}, self.meta)
+        entry = self.entry | dict(kind="bundle", target="any", provides={"skills": ["docs"]},
+            files=[dict(path="bundle.toml", sha256="2" * 64, size=91)])
+        check.check_catalog(bundle, self.meta, self.catalog | dict(schema=3,
+                            entries=[entry, dict(id="docs", kind="skill")]))
+        with self.assertRaises(check.Invalid):
+            check.check_catalog(bundle, self.meta, self.catalog | dict(schema=3,
+                                entries=[entry, dict(id="docs", kind="tool")]))
+
     def test_no_execution_or_asset_access(self):
         # Package assets stay unopened, even when optional listing artwork is present.
         (self.recipe / "plugin.wasm").symlink_to("missing")

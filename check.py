@@ -22,7 +22,8 @@ PRE = rf"(?:{SEMVER_NUMBER}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
 SEMVER = (rf"{SEMVER_NUMBER}\.{SEMVER_NUMBER}\.{SEMVER_NUMBER}"
           rf"(?:-{PRE}(?:\.{PRE})*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?")
 MANIFESTS = {"provider": "provider.toml", "tool": "tool.toml", "role": "agent.toml",
-             "workflow": "plugin.toml", "extension": "plugin.toml"}
+             "workflow": "plugin.toml", "extension": "plugin.toml", "agent": "agent.toml",
+             "skill": "SKILL.md", "bundle": "bundle.toml"}
 
 
 class Invalid(ValueError):
@@ -103,11 +104,17 @@ def valid_asset(path, kind, runtime):
     # Manifest paths are labels only. Never resolve or open a listed asset.
     if path == MANIFESTS[kind]:
         return True
-    if path == "icon.png" and kind in {"tool", "role", "provider"}:
+    if path == "icon.png" and kind != "extension":
         return True
     if kind == "provider":
         return path == "plugin.wasm"
-    if kind == "role":
+    if kind == "skill":
+        return (len(path) <= 256 and not any(p.endswith(".") for p in path.split("/"))
+                and path.split("/")[-1].lower() != "skill.md"
+                and re.fullmatch(r"(?:assets|references|scripts)/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*", path))
+    if kind == "bundle":
+        return False
+    if kind in {"agent", "role"}:
         return path == "prompt.md"
     if kind == "tool":
         return path == f"bin/nuo-tool-{runtime}"
@@ -143,10 +150,14 @@ def check_recipe(package, meta):
     require(text(kind, 32) and kind in MANIFESTS, "Unsupported package kind")
     version = package["version"]
     require(text(version, 64) and re.fullmatch(SEMVER, version), "Expected a SemVer version")
-    require(package["target"] == "linux-x86_64", "Unsupported target")
+    require(package["target"] == "linux-x86_64" or
+            package["target"] == "any" and kind in {"agent", "skill", "bundle"},
+            "Unsupported target")
     require(digest(package["digest"]), "Invalid package digest")
     files = package["files"]
     require(isinstance(files, dict) and MANIFESTS[kind] in files, "Missing package manifest")
+    require(len(files) <= 256, "Too many package assets")
+    require(len({path.lower() for path in files}) == len(files), "Case-insensitive path collision")
     for path, pin in files.items():
         require(valid_asset(path, kind, runtime), "Invalid package asset path")
         require(digest(pin), "Invalid asset hash")
@@ -170,14 +181,37 @@ def unique_object(pairs):
 
 def check_catalog(package, meta, catalog):
     require(isinstance(catalog, dict) and type(catalog.get("schema")) is int
-            and catalog["schema"] == 2, "Expected a schema 2 catalog")
-    require(catalog.get("target") == package["target"], "Catalog target mismatch")
+            and catalog["schema"] in (2, 3), "Expected a schema 2 or 3 catalog")
+    require(catalog.get("target") == "linux-x86_64", "Catalog target mismatch")
     entries = catalog.get("entries")
     require(isinstance(entries, list) and 1 <= len(entries) <= 256
             and all(isinstance(e, dict) for e in entries), "Invalid catalog entries")
     matches = [e for e in entries if e.get("id") == package["runtime_id"]]
     require(len(matches) == 1, "Expected exactly one matching runtime ID")
     entry = matches[0]
+    if catalog["schema"] == 3:
+        require(entry.get("target") == package["target"], "Package target mismatch")
+        kind = package["kind"]
+        require(kind not in {"extension", "role"}, "Use native schema 3 kinds")
+        groups = {"agent", "skill", "workflow", "provider", "tool"}
+        if kind == "bundle":
+            members = entry.get("provides")
+            require(isinstance(members, dict) and members and set(members) <= {k + "s" for k in groups},
+                    "Invalid bundle member kinds")
+            seen = set()
+            for group, names in members.items():
+                require(isinstance(names, list) and names, "Empty bundle group")
+                for name in names:
+                    require(text(name, 64) and name not in seen and
+                            sum(e.get("id") == name and e.get("kind") == group[:-1] for e in entries) == 1,
+                            "Missing, duplicate or mistyped member")
+                    seen.add(name)
+            require(len(seen) <= 64, "Too many bundle members")
+        else:
+            require(entry.get("provides") == {kind + "s": [entry["id"]]}, "Incorrect provides")
+    else:
+        require(package["target"] == catalog["target"] and package["kind"] not in {"bundle", "skill", "agent"},
+                "Unsupported schema 2 package")
     for key in ("kind", "version", "digest"):
         require(entry.get(key) == package[key], f"Catalog {key} mismatch")
     require(entry.get("name") == meta["name"] and entry.get("description") == meta["summary"],
@@ -202,6 +236,9 @@ def check_catalog(package, meta, catalog):
 def check(directory, catalog=None):
     package = tomllib.loads(read_local(directory / "package.toml", RECIPE_LIMIT))
     meta = tomllib.loads(read_local(directory / "metainfo.toml", RECIPE_LIMIT))
+    if catalog is None:
+        require(package.get("kind") not in ("role", "extension"),
+                "Use native packages and reference bundles for new submissions")
     check_recipe(package, meta)
     if "icon" in meta:
         validate_png(read_local(directory / "icon.png", ICON_LIMIT, binary=True))
@@ -214,7 +251,7 @@ def check(directory, catalog=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, metavar="DIR")
-    parser.add_argument("--catalog", type=Path, metavar="PATH", help="Local schema 2 catalog")
+    parser.add_argument("--catalog", type=Path, metavar="PATH", help="Local schema 2 or 3 catalog")
     args = parser.parse_args()
     try:
         public_id = check(args.directory, args.catalog)
